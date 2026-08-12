@@ -28,6 +28,12 @@ The server listens on `http://localhost:3000` by default. Override it with the
 | ------ | --------- | -------------------- |
 | GET    | `/health` | Service health check |
 
+## Documentation
+
+- [Generación asíncrona de resúmenes pesados](docs/generacion-resumenes-pesados.md) —
+  architecture proposal for the S3 + SQS event-driven flow between
+  sisres-core-interface and sisrespdf.
+
 ## Project structure
 
 ```
