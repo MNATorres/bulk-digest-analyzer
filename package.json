@@ -1,0 +1,22 @@
+{
+  "name": "bulk-digest-analyzer",
+  "version": "0.1.0",
+  "description": "Express API to analyze heavy summary (digest) generation workloads",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "keywords": [
+    "express",
+    "summary",
+    "digest",
+    "analysis"
+  ],
+  "author": "Matias Torres",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  }
+}
