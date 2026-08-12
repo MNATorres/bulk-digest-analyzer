@@ -120,18 +120,82 @@ stateDiagram-v2
     TERMINADO --> [*]
 ```
 
+## ¿Quién despacha? Un solo punto de entrada, tres disparadores
+
+El despacho (`POST /generaciones` a sisrespdf) es **una única función en
+core-interface** — "si hay slot libre, tomar el `PENDIENTE` más viejo y
+despacharlo" — invocada desde tres lugares:
+
+| Disparador | Cuándo | Frecuencia |
+| ---------- | ------ | ---------- |
+| **Al encolar** | core-interface inserta un job nuevo y no hay nada `PROCESANDO` (la cola estaba vacía). | Solo cuando la cola arranca de cero. |
+| **Al cerrar** (consumer de SQS) | Tras guardar el PDF y marcar `TERMINADO`/`ERROR`, en el mismo acto despacha el siguiente. Es el encadenamiento normal. | El 99% de los despachos. |
+| **Watchdog** | Encuentra `PENDIENTE`s con el slot libre: la cadena se cortó. | Solo ante fallas. |
+
+El cron **no** despacha en el caso normal: el motor es el consumer de SQS.
+Que dos disparadores coincidan es inocuo: los tres pasan por el mismo update
+condicional (ver abajo) y sisrespdf además rechaza con `409` si está ocupado.
+
 ## El cron como watchdog (no como motor)
 
-El cron corre cada 10–15 minutos y solo verifica dos anomalías:
+El cron corre cada 10–15 minutos, consulta **únicamente la tabla de jobs**
+(apoyándose en los timestamps de cada transición: `despachado_at`,
+`actualizado_at`) y verifica dos anomalías.
 
-- **Jobs `PROCESANDO` desde hace más de ~2 horas** sin PDF ni error en S3:
-  sisrespdf murió a mitad de camino. Se marca para reintento (incrementando el
-  contador; con reintentos agotados pasa a `ERROR`).
-- **Jobs `PENDIENTE` con el slot libre**: la cadena se cortó por algún error del
-  consumer. El watchdog la rearranca despachando el más viejo.
+### 1. ¿sisrespdf colgó? — jobs `PROCESANDO` hace demasiado tiempo
 
-El 99% de las ejecuciones no hace nada. Ese es el objetivo: el motor del flujo
-son los eventos, el cron es la red de seguridad.
+```sql
+SELECT * FROM jobs
+WHERE estado = 'PROCESANDO'
+  AND despachado_at < NOW() - INTERVAL '2 hours';
+```
+
+Si un job aparece acá hay dos causas posibles, y se distinguen con un `HEAD` a
+S3 sobre `resultados/{jobId}.pdf` y `resultados/{jobId}.error.json`:
+
+- **El objeto existe en S3** → la generación terminó; lo que falló fue el
+  cierre (el consumer explotó después del evento, o el mensaje terminó en una
+  DLQ). No se regenera nada: el watchdog ejecuta el mismo cierre que haría el
+  consumer — baja el PDF, lo guarda, marca `TERMINADO`. Cuarenta minutos de
+  trabajo rescatados.
+- **No hay nada en S3** → sisrespdf murió a mitad de la generación. Incrementa
+  `reintentos` y vuelve el job a `PENDIENTE` para re-despacho, o lo pasa a
+  `ERROR` si agotó los intentos. Como el JSON sigue en `entradas/`, el
+  reintento no re-transmite nada.
+
+Opcionalmente, un `GET /health` a sisrespdf sirve como señal temprana (si no
+responde, no hace falta esperar las 2 horas), pero el chequeo contra S3 es el
+que decide.
+
+### 2. ¿La cadena se cortó? — trabajo pendiente sin nadie procesando
+
+```sql
+SELECT COUNT(*) FROM jobs WHERE estado = 'PROCESANDO';
+-- si es menor que N (hoy N=1):
+SELECT * FROM jobs WHERE estado = 'PENDIENTE'
+ORDER BY creado_at ASC LIMIT 1;
+```
+
+Si hay `PENDIENTE`s y el slot está libre, algún eslabón del encadenamiento
+falló (p. ej. el consumer marcó `TERMINADO` pero se cayó antes de despachar el
+siguiente). El watchdog despacha el más viejo, igual que lo haría el consumer.
+
+### Concurrencia entre watchdog y consumer
+
+Ambos pueden intentar cerrar o despachar el mismo job a la vez. La protección
+son **updates condicionales** sobre el estado:
+
+```sql
+UPDATE jobs SET estado = 'PROCESANDO', despachado_at = NOW()
+WHERE id = ? AND estado = 'PENDIENTE';
+```
+
+Solo se actúa si el update afectó una fila; el que pierde la carrera no hace
+nada. Con eso, la coincidencia es inocua.
+
+En resumen: la tabla dice qué *debería* estar pasando, S3 dice qué pasó *de
+verdad*, y el watchdog reconcilia las dos. El 99% de las ejecuciones no hace
+nada — el motor del flujo son los eventos; el cron es la red de seguridad.
 
 ## Decisiones y alternativas descartadas
 
