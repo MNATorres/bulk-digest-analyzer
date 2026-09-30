@@ -1,45 +1,68 @@
 # bulk-digest-analyzer
 
-Express API for analyzing heavy summary (digest) generation workloads.
+> Express API designed for analyzing heavy summary (digest) generation workloads.
 
-## Requirements
+---
 
-- Node.js >= 20
+## 📋 Requirements
 
-## Setup
+* **Node.js** >= 20
+* **npm** >= 10
+
+---
+
+## 🚀 Getting Started
+
+### 1. Installation
 
 ```bash
 npm install
 ```
 
-## Run
+### 2. Environment Configuration
+
+Create a `.env` file in the root directory or set your environment variables directly:
+
+```env
+PORT=3000
+NODE_ENV=development
+```
+
+### 3. Running the Application
 
 ```bash
-npm run dev    # watch mode
-npm start      # production
+# Development (watch mode)
+npm run dev
+
+# Production
+npm start
 ```
 
-The server listens on `http://localhost:3000` by default. Override it with the
-`PORT` environment variable.
+By default, the server runs at **`http://localhost:3000`**.
 
-## Endpoints
+---
 
-| Method | Path      | Description          |
-| ------ | --------- | -------------------- |
-| GET    | `/health` | Service health check |
+## 📡 API Reference
 
-## Documentation
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/health` | Service health check |
 
-- [Generación asíncrona de resúmenes pesados](docs/generacion-resumenes-pesados.md) —
-  architecture proposal for the S3 + callback flow between
-  digest_orchestrator and pdf_generator.
+---
 
-## Project structure
+## 📂 Project Structure
 
-```
+```text
 src/
-  app.js            Express app factory
-  server.js         HTTP server bootstrap
-  routes/
-    health.js       Health check route
+├── app.js          # Express application factory & middleware setup
+├── server.js       # HTTP server bootstrap & entry point
+└── routes/
+    └── health.js   # Health check route handler
 ```
+
+---
+
+## 📚 Architecture & Documentation
+
+* **[Generación asíncrona de resúmenes pesados](docs/generacion-resumenes-pesados.md)**  
+  Architecture proposal outlining the S3 + callback pattern between `digest_orchestrator` and `pdf_generator`.
